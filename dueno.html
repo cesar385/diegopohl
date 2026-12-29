@@ -430,6 +430,10 @@ function drawNube() {
     <input id="nb-repo" class="inp font-mono" value="cesar385/diegopohl-datos" autocapitalize="none" autocorrect="off" spellcheck="false">
     <input id="nb-tok" class="inp font-mono" type="password" placeholder="github_pat_… (token de la nube)">
     <button class="btn b-d w-full" onclick="saveNube()"><i class="fas fa-cloud-arrow-up"></i> Activar la nube</button>`;
+  el.insertAdjacentHTML('beforeend', `<div class="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2"><p class="text-sm font-bold">¿La nube ya estaba funcionando?</p>
+    <p class="text-xs text-slate-600">No la actives de nuevo. Pegá el link de vinculación de un dispositivo de Diego que ya esté conectado (lo que empieza con https:// y tiene #vincular=).</p>
+    <input id="nb-link" class="inp font-mono" type="password" placeholder="https://…#vincular=…" autocomplete="off">
+    <button class="btn b-d w-full" onclick="reconnectNube()"><i class="fas fa-link"></i> Reconectar la nube existente</button></div>`);
 }
 async function publishCloudToken() {   // token nuevo cifrado con la clave de los datos: los dispositivos lo toman solos
   const key = await crypto.subtle.importKey('raw', fromB(NUBE.k), 'AES-GCM', false, ['encrypt']); const iv = rnd(12);
@@ -442,6 +446,27 @@ async function updateMyToken() {
   try { await load(); await storeAccess(); show(); toast('Token del panel actualizado'); }
   catch (e) { TOKEN = old; toast(e.message, 8000); }
 }
+async function reconnectNube() {   // recupera la conexión existente sin crear una clave nueva
+  const m = $('#nb-link').value.trim().match(/#vincular=([A-Za-z0-9_-]+)/); if (!m) return toast('Ese no es un link de vinculación');
+  const prev = NUBE;
+  try {
+    let o = null; try { o = JSON.parse(new TextDecoder().decode(b64uDec(m[1]))); } catch (e) {}
+    if (!o || !o.r || !o.t || !o.k) throw new Error('El link está incompleto. Copialo de nuevo');
+    const f = await getFile('nube-token.json');
+    if (f) {   // la clave del link tiene que abrir lo que ya usan los dispositivos de Diego
+      try {
+        const v = JSON.parse(f.text), key = await crypto.subtle.importKey('raw', fromB(o.k), 'AES-GCM', false, ['decrypt']);
+        const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: fromB(v.iv)}, key, fromB(v.ct))));
+        if (d.t) o.t = d.t; if (d.r) o.r = d.r;
+      } catch (e) { throw new Error('Ese link no corresponde a la nube que está en uso'); }
+    }
+    const res = await fetch('https://api.github.com/repos/' + o.r, {cache: 'no-store', headers: {Authorization: 'Bearer ' + o.t, Accept: 'application/vnd.github+json'}});
+    if (!res.ok) throw new Error('No se pudo entrar a la nube (GitHub ' + res.status + ')');
+    if (!(await res.json()).private) throw new Error('El repositorio de la nube tiene que ser PRIVADO');
+    NUBE = {r: o.r, t: o.t, k: o.k};
+    await storeAccess(); drawNube(); toast('Nube reconectada. Los dispositivos de Diego siguen igual.', 7000);
+  } catch (e) { NUBE = prev; toast(e.message, 8000); }
+}
 async function saveNube(onlyToken) {
   const t = $('#nb-tok').value.trim(); if (!t) return toast('Pegá el token de la nube');
   const r = onlyToken ? NUBE.r : ($('#nb-repo').value.trim() || 'cesar385/diegopohl-datos');
@@ -450,6 +475,7 @@ async function saveNube(onlyToken) {
     if (res.status === 401) throw new Error('El token no es válido');
     if (!res.ok) throw new Error('El token no tiene acceso a ' + r + ' (¿creaste el repo y elegiste ese repo en el token?)');
     const j = await res.json(); if (!j.private) throw new Error('El repositorio ' + r + ' tiene que ser PRIVADO');
+    if (!NUBE && await getFile('nube-token.json') && !confirm('Ya hay una nube en uso. Si seguís se crea una clave nueva y los dispositivos de Diego pueden dejar de sincronizar. Para recuperarla, cancelá y usá «Reconectar la nube existente». ¿Crear una nueva igual?')) return;
     NUBE = {r, t, k: NUBE ? NUBE.k : toB(rnd(32))};
     await storeAccess(); await publishCloudToken(); drawNube();
     toast(onlyToken ? 'Token de la nube actualizado. Los dispositivos de Diego lo toman solos, sin volver a vincular.' : 'Nube activada. Mandale el link a Diego.', 7000);

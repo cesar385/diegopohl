@@ -54,6 +54,15 @@
   </section>
 
   <!-- CONFIGURACIÓN INICIAL DEL ACCESO -->
+  <section id="v-token" class="hidden card p-8 max-w-md mx-auto">
+    <p class="lbl">Tu usuario y contraseña son correctos</p>
+    <h2 class="text-xl font-bold mt-1">Falta renovar el token de GitHub</h2>
+    <p class="text-sm text-slate-500 mt-2">El token guardado venció, se borró o perdió el permiso. Pegá uno nuevo: tu usuario, tu contraseña, la llave de firma y la nube quedan igual.</p>
+    <p class="text-xs text-slate-500 mt-3"><a class="text-sky-600 underline" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Crear token en GitHub</a>: <i>Only select repositories</i> → <code>diegopohl</code>; <b>Contents: Read and write</b>.</p>
+    <input id="tk-in" class="inp mt-4 font-mono" type="password" placeholder="github_pat_…" autocomplete="off">
+    <button id="tk-btn" class="btn b-d w-full mt-3" onclick="renewToken()">Guardar token y entrar</button>
+    <button class="text-xs text-slate-400 underline mt-3 block mx-auto" onclick="lockPanel()">Volver al inicio de sesión</button>
+  </section>
   <section id="v-setup" class="hidden card p-5 sm:p-8 max-w-xl mx-auto mt-2">
     <p class="lbl">Configurar acceso</p>
     <h2 class="text-xl font-extrabold mt-1">Creá tu usuario y contraseña</h2>
@@ -236,14 +245,30 @@ async function login() {
   const u = $('#li-user').value.trim(), p = $('#li-pass').value; if (!u || !p) return toast('Completá usuario y contraseña');
   $('#li-btn').disabled = true; $('#li-btn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verificando…';
   const secret = credSecret(u, p);
-  let d = null;
-  for (const blob of [localStorage.getItem(AK), await remoteAccess()].filter(Boolean)) { try { d = await openAccess(blob, secret); break; } catch (e) {} }
+  const found = [];   // copia de este navegador y copia publicada: una puede tener un token más nuevo que la otra
+  for (const blob of [localStorage.getItem(AK), await remoteAccess()].filter(Boolean)) { try { found.push({blob, d: await openAccess(blob, secret)}); } catch (e) {} }
   $('#li-btn').disabled = false; $('#li-btn').innerHTML = 'Entrar <i class="fas fa-arrow-right"></i>';
-  if (!d) { $('#li-pass').value = ''; return toast(failTry() ? 'Demasiados intentos: bloqueado 10 min' : 'Usuario o contraseña incorrectos'); }
+  if (!found.length) { $('#li-pass').value = ''; return toast(failTry() ? 'Demasiados intentos: bloqueado 10 min' : 'Usuario o contraseña incorrectos'); }
   localStorage.removeItem(TRIES);
-  TOKEN = d.token; PRIV = d.llave; USER = d.usuario; CRED = secret; NUBE = d.nube || null; if (d.repo) localStorage.setItem(RP, d.repo);
+  const use = d => { TOKEN = d.token; PRIV = d.llave; USER = d.usuario; CRED = secret; NUBE = d.nube || null; if (d.repo) localStorage.setItem(RP, d.repo); };
   $('#li-pass').value = ''; $('#v-login').classList.add('hidden');
-  try { await load(); show(); } catch (e) { toast(e.message + ' — si cambiaste el token, tocá «configurar de nuevo».', 9000); $('#v-login').classList.remove('hidden'); }
+  let err = null;
+  for (const {blob, d} of found) {
+    use(d);
+    try { await load(); localStorage.setItem(AK, blob); show(); return; } catch (e) { if (!err || ![401, 403, 404].includes(e.status)) err = e; }
+  }
+  if ([401, 403, 404].includes(err.status)) {   // la contraseña es correcta: solo hay que renovar el token
+    use((found.find(f => f.d.llave && f.d.nube) || found.find(f => f.d.llave) || found[0]).d);
+    $('#v-token').classList.remove('hidden'); return;
+  }
+  toast(err.message, 9000); $('#v-login').classList.remove('hidden');
+}
+async function renewToken() {   // cambia solo el token: usuario, contraseña, llave y nube no se tocan
+  const t = $('#tk-in').value.trim(); if (!t) return toast('Pegá el token nuevo');
+  const old = TOKEN, btn = $('#tk-btn'); btn.disabled = true; TOKEN = t;
+  try { await load(); await storeAccess(); $('#tk-in').value = ''; $('#v-token').classList.add('hidden'); show(); toast('Token renovado. Tu usuario y contraseña siguen iguales.', 6000); }
+  catch (e) { TOKEN = old; toast(e.message, 9000); }
+  btn.disabled = false;
 }
 function showSetup(again) {
   $('#v-login').classList.add('hidden'); $('#v-setup').classList.remove('hidden');

@@ -431,6 +431,7 @@ function drawNube() {
     <input id="nb-tok" class="inp font-mono" type="password" placeholder="github_pat_… (token de la nube)">
     <button class="btn b-d w-full" onclick="saveNube()"><i class="fas fa-cloud-arrow-up"></i> Activar la nube</button>`;
   el.insertAdjacentHTML('beforeend', `<div class="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2"><p class="text-sm font-bold">¿La nube ya estaba funcionando?</p>
+    ${localStorage.getItem('pohl_nube') ? `<p class="text-xs text-slate-600">Este navegador ya está conectado a la nube del taller: se puede recuperar con un toque.</p><button class="btn b-g w-full" onclick="reconnectNube(true)"><i class="fas fa-link"></i> Reconectar con este navegador</button>` : ''}
     <p class="text-xs text-slate-600">No la actives de nuevo. Pegá el link de vinculación de un dispositivo de Diego que ya esté conectado (lo que empieza con https:// y tiene #vincular=).</p>
     <input id="nb-link" class="inp font-mono" type="password" placeholder="https://…#vincular=…" autocomplete="off">
     <button class="btn b-d w-full" onclick="reconnectNube()"><i class="fas fa-link"></i> Reconectar la nube existente</button></div>`);
@@ -446,12 +447,12 @@ async function updateMyToken() {
   try { await load(); await storeAccess(); show(); toast('Token del panel actualizado'); }
   catch (e) { TOKEN = old; toast(e.message, 8000); }
 }
-async function reconnectNube() {   // recupera la conexión existente sin crear una clave nueva
-  const m = $('#nb-link').value.trim().match(/#vincular=([A-Za-z0-9_-]+)/); if (!m) return toast('Ese no es un link de vinculación');
+async function reconnectNube(local) {   // recupera la conexión existente sin crear una clave nueva
+  const m = local ? null : $('#nb-link').value.trim().match(/#vincular=([A-Za-z0-9_-]+)/); if (!local && !m) return toast('Ese no es un link de vinculación');
   const prev = NUBE;
   try {
-    let o = null; try { o = JSON.parse(new TextDecoder().decode(b64uDec(m[1]))); } catch (e) {}
-    if (!o || !o.r || !o.t || !o.k) throw new Error('El link está incompleto. Copialo de nuevo');
+    let o = null; try { o = JSON.parse(local ? localStorage.getItem('pohl_nube') : new TextDecoder().decode(b64uDec(m[1]))); } catch (e) {}
+    if (!o || !o.r || !o.t || !o.k) throw new Error(local ? 'La conexión de este navegador está incompleta: usá el link' : 'El link está incompleto. Copialo de nuevo');
     const f = await getFile('nube-token.json');
     if (f) {   // la clave del link tiene que abrir lo que ya usan los dispositivos de Diego
       try {

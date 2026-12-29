@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ruta(id) { return /databases/$(database)/documents/miembros/$(id); }
+    function esMiembro() { return request.auth != null && exists(ruta(request.auth.uid)); }
+    function esAdmin() { return esMiembro() && get(ruta(request.auth.uid)).data.rol == 'admin'; }
+    // Primera activación: la misma operación crea al administrador con el código correcto
+    function activando() {
+      return request.auth != null
+        && !exists(ruta(request.auth.uid))
+        && existsAfter(ruta(request.auth.uid))
+        && getAfter(ruta(request.auth.uid)).data.rol == 'admin';
+    }
+    function codigoValido() {
+      let alta = /databases/$(database)/documents/config/alta;
+      return exists(alta)
+        && get(alta).data.codigo.size() >= 12
+        && request.resource.data.codigo == get(alta).data.codigo;
+    }
+
+    // Permite encontrar la cuenta a partir del usuario. No se puede listar.
+    match /alias/{h} {
+      allow get: if true;
+      allow write: if esAdmin() || activando();
+    }
+    match /miembros/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid || esMiembro();
+      allow create: if esAdmin()
+        || (request.auth != null && request.auth.uid == uid && request.resource.data.rol == 'admin' && codigoValido());
+      allow update: if esAdmin();
+      allow delete: if esAdmin() || activando();
+    }
+    match /config/alta {
+      allow delete: if activando();
+    }
+    match /taller/{doc} {
+      allow get, create, update: if esMiembro();
+    }
+    match /fotos/{doc} {
+      allow get, create, update: if esMiembro();
+      allow delete: if esAdmin();
+    }
+  }
+}

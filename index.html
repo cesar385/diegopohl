@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,6 +23,7 @@
 <script src="vendor/html2pdf.bundle.min.js" defer></script>
 <script src="vendor/qrcode.min.js" defer></script>
 <script src="licencia-clave.js"></script>
+<script src="nube.js"></script>
 <style>
   html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
   html,body{min-height:100%;}
@@ -268,7 +269,7 @@ function migrate(d) {
   return d;
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(DB)); if (typeof SYNC !== 'undefined' && SYNC.cfg) scheduleSync(); return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(DB)); if (typeof SYNC !== 'undefined' && SYNC.cfg) { localStorage.setItem(FB_PEND, '1'); scheduleSync(); } return true; }
   catch (e) { toast('⚠️ No se pudo guardar: memoria llena. Descargá una copia de seguridad.', 6000); return false; }
 }
 /* Contraseñas: PBKDF2-SHA256 con sal aleatoria por usuario (210.000 vueltas).
@@ -451,8 +452,20 @@ async function doLogin() {
   const u = $('#l-user').value.trim(), p = $('#l-pass').value;
   if (!u || !p) return toast('Completá usuario y contraseña');
   const btn = document.querySelector('#login form button'); btn.disabled = true;
-  const user = DB.users.find(x => x.user === u);
-  const ok = user ? await checkPwd(user, p) : (await pbkdf(p, DEFAULT_PWD.salt, 1000), false);
+  const nube = FB_ON ? await fbLogin(u, p) : 'sin';   // si el usuario está en la nube, decide la nube
+  if (nube === 'red' && isEmptyDB(DB) && !SYNC.cfg) { btn.disabled = false; return toast('La primera vez en este equipo hace falta internet', 5000); }
+  let user = DB.users.find(x => x.user === u), ok = false;
+  if (nube === 'ok') {
+    if (!SYNC.cfg || !SYNC.cfg.fb || localStorage.getItem(FB_ATT) || !DB.users.some(x => x.id === fbSes().id)) {
+      SYNC.cfg = {fb: true}; SYNC.etag = null; queueAllPhotos();
+      modal(`<div class="p-8 text-center"><i class="fas fa-cloud-arrow-down fa-2x text-brand-600"></i><p class="font-extrabold text-lg mt-3">Trayendo los datos del taller…</p></div>`, {locked: true});
+      for (let i = 0; i < 40 && SYNC.busy; i++) await new Promise(z => setTimeout(z, 500));
+      await syncNow(true); closeModal();
+    }
+    user = DB.users.find(x => x.id === fbSes().id); ok = !!user;
+    if (!ok) { btn.disabled = false; return toast('⚠️ No se pudieron traer los datos. Probá de nuevo.', 5000); }
+  } else if (nube !== 'mal') ok = user ? await checkPwd(user, p) : (await pbkdf(p, DEFAULT_PWD.salt, 1000), false);
+  if (ok && nube === 'sin' && fbActive() && fbSes().rol === 'admin') { try { await fbEnable(user, p); await fbLogin(u, p); } catch (e) { toast(fbWhy(e), 7000); } }   // usuario ya establecido: queda habilitado para otros equipos
   btn.disabled = false;
   if (!ok) {
     t.n++; if (t.n >= 5) { t.lv = (t.lv || 0) + 1; t.until = Date.now() + 5 * 60e3 * Math.pow(2, t.lv - 1); t.n = 0; }
@@ -472,6 +485,7 @@ function forceNewPwd(user, viaReset) {
   $('#np-ok').onclick = async () => {
     const a = $('#np1').value, b = $('#np2').value, pr = pwdProblem(a);
     if (pr) return toast(pr); if (a !== b) return toast('Las contraseñas no coinciden');
+    try { await fbUserSaved(user, user, a); } catch (e) { return toast(fbWhy(e), 7000); }
     user.pwd = await makePwd(a); delete user.pass; save();
     closeModal(); ME = user; touchSession(); showApp(); toast('Contraseña actualizada');
   };
@@ -1464,11 +1478,14 @@ async function saveUser(id) {
   const d = {name: $('#u-name').value.trim(), user: $('#u-user').value.trim(), role: $('#u-role').value, comision: num($('#u-com').value)}; const p = $('#u-pass').value;
   if (!d.name || !d.user) return toast('Completá nombre y usuario');
     if (DB.users.some(x => x.user === d.user && x.id !== id)) return toast('Ese usuario ya existe');
-  if (id) { const u = DB.users.find(x => x.id === id); if (id === ME.id) d.role = u.role; Object.assign(u, d); if (p) { u.pwd = await makePwd(p); delete u.pass; } }
-  else { if (!p) return toast('Falta la contraseña'); DB.users.push({id: uid(), ...d, pwd: await makePwd(p)}); }
+  if (!id && !p) return toast('Falta la contraseña');
+  const nid = id || uid(), prev = id ? DB.users.find(x => x.id === id) : null; if (prev && id === ME.id) d.role = prev.role;
+  try { await fbUserSaved(prev && {...prev}, {id: nid, ...d}, p); } catch (e) { return toast(fbWhy(e), 7000); }
+  if (id) { const u = DB.users.find(x => x.id === id); Object.assign(u, d); if (p) { u.pwd = await makePwd(p); delete u.pass; } }
+  else { DB.users.push({id: nid, ...d, pwd: await makePwd(p)}); }
   save(); closeModal(); render(); toast('Usuario guardado');
 }
-async function delUser(id) { if (!await ask('¿Eliminar el usuario?', 'Eliminar', true)) return; DB.users = DB.users.filter(u => u.id !== id); save(); render(); }
+async function delUser(id) { if (!await ask('¿Eliminar el usuario?', 'Eliminar', true)) return; try { await fbUserDeleted(DB.users.find(u => u.id === id)); } catch (e) { return toast(fbWhy(e), 7000); } DB.users = DB.users.filter(u => u.id !== id); save(); render(); }
 function downloadFile(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 async function exportBackup() {
   let fotos = {}; try { fotos = await PH.all(); } catch (e) {}
@@ -1633,7 +1650,7 @@ function showLock() {
    ===================================================================== */
 const SYNC_KEY = 'pohl_nube', SYNC_PHOTOS = 'pohl_nube_fotos', SYNC_LAST = 'pohl_nube_ultimo', DATA_FILE = 'datos.enc.json';
 const SYNC = {cfg: null, busy: false, again: false, timer: null, err: '', linking: false, etag: null, every: 10e3};
-function syncCfg() { try { const c = JSON.parse(localStorage.getItem(SYNC_KEY)); return c && c.r && c.t && c.k ? c : null; } catch (e) { return null; } }
+function syncCfg() { if (fbActive()) return {fb: true}; try { const c = JSON.parse(localStorage.getItem(SYNC_KEY)); return c && c.r && c.t && c.k ? c : null; } catch (e) { return null; } }
 function parseLink() {
   const m = location.hash.match(/^#vincular=([A-Za-z0-9_-]+)/); if (!m) return null;
   try { const o = JSON.parse(new TextDecoder().decode(b64uDec(m[1]))); return o.r && o.t && o.k ? {r: o.r, t: o.t, k: o.k} : null; } catch (e) { return null; }
@@ -1709,16 +1726,16 @@ async function syncNow(manual) {
       const snap = JSON.stringify(DB), L = JSON.parse(snap);
       const B = await PH.get('__base');
       const localSame = B && JSON.stringify(B) === snap;
-      let f = await ghGet(DATA_FILE, i === 0 && localSame);
-      if (f === 'igual') { if (localSame) break; f = await ghGet(DATA_FILE); }   // nada nuevo de ningún lado
-      const R = f ? await dec(f.text) : null;
-      const M = merge3(B, L, R);
+      let f = await cloudRead(i === 0 && localSame && !localStorage.getItem(FB_ATT));
+      if (f === 'igual') { if (localSame) break; f = await cloudRead(); }   // nada nuevo de ningún lado
+      const R = f ? f.data : null, unir = SYNC.cfg.fb && localStorage.getItem(FB_ATT);
+      const M = merge3(unir ? (R && !isEmptyDB(L) ? fbJoinBase(L, R) : null) : B, L, R);
       if (!R || !same(M, R)) {
-        try { await ghPut(DATA_FILE, await enc(M), 'Datos del taller · ' + new Date().toLocaleString('es-AR'), f && f.sha); SYNC.etag = null; }
+        try { await cloudWrite(M, f); }
         catch (e) { if (e.status === 409 || e.status === 422) continue; throw e; }
       }
       if (JSON.stringify(DB) === snap) {   // nadie tocó nada mientras sincronizaba
-        await PH.put('__base', M);
+        await PH.put('__base', M); localStorage.removeItem(FB_PEND); if (unir) localStorage.removeItem(FB_ATT);
         if (!same(M, L)) { DB = M; localStorage.setItem(KEY, JSON.stringify(DB)); if (ME) ME = DB.users.find(u => u.id === ME.id) || ME; softRender(); }
       } else SYNC.again = true;
       break;
@@ -1726,8 +1743,8 @@ async function syncNow(manual) {
     await uploadPhotos();
     SYNC.err = ''; SYNC.refreshed = false; localStorage.setItem(SYNC_LAST, Date.now());
   } catch (e) {
-    if ((e.status === 401 || e.status === 403) && !SYNC.refreshed && await refreshCloudToken()) { SYNC.busy = false; SYNC.refreshed = true; return syncNow(manual); }
-    SYNC.err = e.status === 401 ? 'El acceso a la nube venció o fue revocado' : e.status === 403 || e.status === 404 ? 'Sin permiso sobre el repositorio de datos' : e.name === 'OperationError' ? 'La clave de la nube no coincide' : 'Sin conexión con la nube';
+    if (!SYNC.cfg.fb && (e.status === 401 || e.status === 403) && !SYNC.refreshed && await refreshCloudToken()) { SYNC.busy = false; SYNC.refreshed = true; return syncNow(manual); }
+    SYNC.err = SYNC.cfg.fb ? (e.status === 401 || e.status === 403 ? 'Volvé a entrar con tu usuario y contraseña' : e.status === 429 ? 'Se alcanzó el cupo gratuito de hoy: los cambios quedan en este equipo' : 'Sin conexión con la nube') : e.status === 401 ? 'El acceso a la nube venció o fue revocado' : e.status === 403 || e.status === 404 ? 'Sin permiso sobre el repositorio de datos' : e.name === 'OperationError' ? 'La clave de la nube no coincide' : 'Sin conexión con la nube';
     if (manual) toast('⚠️ ' + SYNC.err, 5000);
   }
   SYNC.busy = false; updSyncUI();
@@ -1744,13 +1761,13 @@ async function uploadPhotos() {
   let q = JSON.parse(localStorage.getItem(SYNC_PHOTOS) || '[]');
   for (const pid of [...q]) {
     const d = await PH.get(pid);
-    if (d) { try { await ghPut('fotos/' + pid + '.enc', await enc(d), 'Foto', null); } catch (e) { if (e.status !== 422) throw e; } }
+    if (d) { try { await cloudPutPhoto(pid, d); } catch (e) { if (e.status !== 422) throw e; } }
     q = q.filter(x => x !== pid); localStorage.setItem(SYNC_PHOTOS, JSON.stringify(q));
   }
 }
 async function getPhoto(pid) {
   let d = await PH.get(pid); if (d || !SYNC.cfg) return d;
-  try { const f = await ghGet('fotos/' + pid + '.enc'); if (f) { d = await dec(f.text); await PH.put(pid, d); } } catch (e) {}
+  try { d = await cloudGetPhoto(pid); if (d) await PH.put(pid, d); } catch (e) {}
   return d;
 }
 function updSyncUI() {
@@ -1763,9 +1780,17 @@ function cloudState() {
   const last = num(localStorage.getItem(SYNC_LAST)), pend = JSON.parse(localStorage.getItem(SYNC_PHOTOS) || '[]').length;
   if (SYNC.busy) return '<span class="pill bg-sky-50 text-sky-700">Sincronizando…</span>';
   if (SYNC.err) return `<span class="pill bg-amber-50 text-amber-700">${esc(SYNC.err)}</span>`;
+  if (localStorage.getItem(FB_PEND) || pend) return '<span class="pill bg-amber-50 text-amber-700">Falta subir cambios</span>';
   return `<span class="pill bg-green-50 text-green-700">Sincronizado</span> <span class="text-xs text-slate-500">${last ? fDT(last) : ''}${pend ? ' · ' + pend + ' foto(s) por subir' : ''}</span>`;
 }
 function cloudCard() {
+  if (SYNC.cfg && SYNC.cfg.fb) return `<div class="card p-5"><div class="flex justify-between items-center mb-2 gap-2"><p class="lbl"><i class="fas fa-cloud mr-1"></i>Nube del taller</p><span id="cloud-state">${cloudState()}</span></div>
+    <p class="text-sm text-slate-600">Para usar otro celular o computadora, abrí el sistema ahí y entrá con <b>tu usuario y contraseña de siempre</b>. Los datos aparecen solos.</p>
+    <p class="text-xs text-slate-500 mt-2">Antes de cambiar de equipo, fijate que acá diga «Sincronizado».</p>
+    <div class="grid grid-cols-2 gap-2 mt-3"><button class="btn btn-l" onclick="syncNow(true)"><i class="fas fa-rotate"></i> Sincronizar</button><button class="btn btn-l" onclick="fbCopies()"><i class="fas fa-clock-rotate-left"></i> Copias</button></div></div>`;
+  if (FB_ON && isAdmin()) return `<div class="card p-5"><p class="lbl mb-2"><i class="fas fa-cloud mr-1"></i>Entrar desde cualquier equipo</p>
+    <p class="text-sm text-slate-600">Activala <b>desde el equipo que tiene los datos</b>, con el código que te da el administrador del sistema. Después entrás en cualquier lado con tu usuario y contraseña de siempre.</p>
+    <div class="space-y-2 mt-3"><input id="fb-code" class="inp font-mono" placeholder="Código de activación" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"><input id="fb-pass" class="inp" type="password" placeholder="Tu contraseña" autocomplete="current-password"><button id="fb-btn" class="btn btn-d w-full" onclick="fbActivate()">Activar</button></div></div>`;
   if (!SYNC.cfg) return `<div class="card p-5"><p class="lbl mb-2"><i class="fas fa-cloud mr-1"></i>Nube del taller</p>
     <p class="text-sm text-slate-600">Este dispositivo guarda los datos solo acá. Para verlos desde otros dispositivos, abrí el <b>link de vinculación</b> que te manda el administrador del sistema, o pegalo acá:</p>
     <div class="flex gap-2 mt-3"><input id="cl-link" class="inp text-xs font-mono" placeholder="https://…#vincular=…" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="btn btn-d" onclick="pasteLink()">Conectar</button></div></div>`;

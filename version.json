@@ -1,8 +1,9 @@
 {
-  "version": "2.6.1",
-  "fecha": "2026-11-24",
+  "version": "2.7.0",
+  "fecha": "2026-12-29",
   "notas": [
-    "La nube toma sola el token renovado.",
+    "Podés entrar desde cualquier equipo con tu usuario y contraseña de siempre.",
+    "Copias automáticas de los últimos siete días de uso.",
     "Tus datos se conservan."
   ]
 }

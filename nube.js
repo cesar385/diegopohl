@@ -6,7 +6,7 @@
    - Cada usuario tiene una cuenta interna; quien no figura en «miembros» no ve nada.
    - Si Firebase no está configurado (window.POHL_FB sin apiKey) nada de esto se activa.
    ===================================================================== */
-window.POHL_FB = window.POHL_FB || {apiKey: '', project: 'pohl-taller'};
+window.POHL_FB = window.POHL_FB || {apiKey: 'AIzaSyCTeeRm0CAlJyr-BkK6Xh3wBlx4ax5N6Sc', project: 'pohl-taller'};
 const FB = window.POHL_FB, FB_ON = !!(FB.apiKey && FB.project);
 const FB_SES = 'pohl_fb', FB_ATT = 'pohl_fb_unir', FB_PEND = 'pohl_sin_subir', FB_COPIA = 'pohl_fb_copia';
 const FB_ROOT = 'projects/' + FB.project + '/databases/(default)/documents', FB_URL = 'https://firestore.googleapis.com/v1/' + FB_ROOT;

@@ -113,6 +113,8 @@ function fbShrink(d) { return new Promise((res, rej) => { const img = new Image(
 function fbJoinBase(L, R) {
   const B = JSON.parse(JSON.stringify(L));
   for (const c of COLS) if (c !== 'users') { const ids = new Set((R[c] || []).map(x => x.id)); B[c] = (B[c] || []).filter(x => ids.has(x.id)); }
+  B.users = L.users.filter(u => R.users.some(x => x.id === u.id || x.user === u.user));   // los empleados que solo estaban acá se agregan
+  if (isEmptyDB(R)) B.config = null;   // la nube recién empieza: vale la configuración de este taller
   return B;
 }
 
@@ -137,9 +139,9 @@ async function fbEnable(user, p, code) {
   const old = await fbGet('alias/' + h, null);
   const acc = await fbAuth('signUp', {email: e, password: await pbkdf(p, s, PBKDF_IT), returnSecureToken: true});
   try {
-    const w = [fbSet('miembros/' + acc.localId, {id: user.id, rol: user.role, ...(code ? {codigo: code} : {})}, {exists: false}), fbSet('alias/' + h, {e, s, it: PBKDF_IT, uid: acc.localId})];
+    const w = [fbSet('miembros/' + acc.localId, {id: user.id, rol: user.role, ...(code ? {codigo: code.auto || code} : {})}, {exists: false}), fbSet('alias/' + h, {e, s, it: PBKDF_IT, uid: acc.localId})];
     if (old) w.push(fbDel('miembros/' + old.d.uid));
-    if (code) w.push(fbDel('config/alta'));
+    if (code) w.push(code.auto ? fbSet('config/activado', {ts: Date.now()}, {exists: false}) : fbDel('config/alta'));
     await fbCommit(w, code ? acc.idToken : await fbToken());
   } catch (x) { await fbAuth('delete', {idToken: acc.idToken}).catch(() => {}); throw x; }
   const ses = fbSes(); if (code || (ses && ses.id === user.id)) fbSetSession(acc, user.id, user.role);
@@ -167,7 +169,48 @@ async function fbUserDeleted(u) {
 }
 const fbWhy = e => e.status === 0 ? e.message : e.status === 403 ? 'La nube no lo permitió: revisá los permisos o el código' : 'No se pudo guardar en la nube. Revisá la conexión y probá de nuevo';
 
-/* Primera activación, desde el equipo que tiene los datos */
+/* Trae la nube y suma lo que haya en este equipo */
+async function fbJoin() {
+  if (SYNC.cfg && SYNC.cfg.fb && !localStorage.getItem(FB_ATT) && DB.users.some(x => x.id === fbSes().id)) return;
+  SYNC.cfg = {fb: true}; SYNC.etag = null; queueAllPhotos();
+  if (!ME) modal('<div class="p-8 text-center"><i class="fas fa-cloud-arrow-down fa-2x text-brand-600"></i><p class="font-extrabold text-lg mt-3">Trayendo los datos del taller…</p></div>', {locked: true});
+  for (let i = 0; i < 40 && SYNC.busy; i++) await new Promise(z => setTimeout(z, 500));
+  await syncNow(true); if (!ME) closeModal(); else render();
+}
+/* Sincronización sola: al entrar, este equipo se conecta con la misma contraseña, sin links ni códigos.
+   La primera vez de todas la nube se activa desde un equipo que ya estaba vinculado (tiene la clave del taller). */
+const fbHayClave = () => { try { return JSON.parse(localStorage.getItem('pohl_nube')).k || ''; } catch (e) { return ''; } };
+async function fbAuto(p, modo) {
+  if (!FB_ON || fbActive() || !ME || !navigator.onLine) return;
+  try {
+    const hay = await fbGet('alias/' + await fbName(ME.user), null);
+    if (!hay && !(isAdmin() && fbHayClave())) return;
+    if (!p) return sessionStorage.getItem('pohl_nube_despues') ? null : fbBar('pass');
+    if (hay) {
+      const r = await fbLogin(ME.user, p);
+      if (r === 'mal') return fbBar(modo ? 'mal' : 'otra'); if (r !== 'ok') return modo && toast('Sin conexión con la nube. Probá de nuevo.');
+    } else {
+      if (modo !== 'nueva' && !await checkPwd(ME, p)) return fbBar('mal');
+      if (await fbIsDefault(p)) return fbBar('nueva');
+      const auto = await sha('pohl-alta|' + fbHayClave());
+      localStorage.setItem(FB_ATT, '1'); await fbEnable(ME, p, {auto});
+      if (modo === 'nueva') { ME.pwd = await makePwd(p); delete ME.pass; save(); }
+    }
+    fbBar(); const id = ME.id; await fbJoin(); ME = DB.users.find(u => u.id === (fbSes() || {}).id) || DB.users.find(u => u.id === id); touchSession(); render();
+    toast(SYNC.err ? '⚠️ ' + SYNC.err : '☁️ Este equipo ya se sincroniza solo', 5000);
+  } catch (e) { if (!fbSes()) localStorage.removeItem(FB_ATT); if (modo) toast(fbWhy(e), 7000); }
+}
+function fbBar(m) {
+  const v = $('#fb-bar'); if (v) v.remove(); if (!m) return;
+  const t = {pass: 'Escribí tu contraseña una vez para que este equipo se sincronice solo con los demás.', otra: 'En la nube tu usuario tiene otra contraseña. Escribila una vez para sincronizar este equipo.', mal: 'Esa contraseña no es. Probá de nuevo.', nueva: 'Para sincronizar entre equipos elegí una contraseña propia: la inicial del sistema es conocida. Va a ser la nueva para entrar.'}[m];
+  const d = document.createElement('div'); d.id = 'fb-bar'; d.className = 'fixed left-3 right-3 mx-auto max-w-md card p-4 shadow-xl'; d.style.cssText = 'bottom:84px;z-index:40';
+  d.innerHTML = `<p class="text-sm font-bold"><i class="fas fa-cloud text-brand-600 mr-1"></i>${t}</p><form class="flex gap-2 mt-3"><input class="inp" type="password" autocomplete="${m === 'nueva' ? 'new-password' : 'current-password'}" placeholder="${m === 'nueva' ? 'Contraseña nueva' : 'Contraseña'}"><button class="btn btn-p">${m === 'nueva' ? 'Guardar' : 'Sincronizar'}</button></form><button type="button" class="text-xs text-slate-400 underline mt-2">Ahora no</button>`;
+  d.querySelector('form').onsubmit = async e => { e.preventDefault(); const p = d.querySelector('input').value, b = d.querySelector('.btn'); if (!p) return; b.disabled = true; await fbAuto(p, m === 'nueva' ? 'nueva' : 'si'); b.disabled = false; };
+  d.lastElementChild.onclick = () => { sessionStorage.setItem('pohl_nube_despues', '1'); d.remove(); };
+  document.body.append(d);
+}
+
+/* Activación con código, por si no queda ningún equipo vinculado */
 async function fbActivate() {
   const code = $('#fb-code').value.trim(), p = $('#fb-pass').value; if (!code || !p) return toast('Completá el código y tu contraseña');
   const btn = $('#fb-btn'); btn.disabled = true;

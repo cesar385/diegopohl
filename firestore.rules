@@ -11,6 +11,13 @@ service cloud.firestore {
         && existsAfter(ruta(request.auth.uid))
         && getAfter(ruta(request.auth.uid)).data.rol == 'admin';
     }
+    // Activación automática, una sola vez: la hace un equipo que ya tenía la clave del taller (acá solo está su huella)
+    function claveDelTaller() {
+      let marca = /databases/$(database)/documents/config/activado;
+      return !exists(marca) && existsAfter(marca)
+        && request.resource.data.codigo is string
+        && hashing.sha256(request.resource.data.codigo).toBase64() == 'nVYH/TkBpHX8Sm6FBHYMealw553fb94UDL7jDpDzXBU=';
+    }
     function codigoValido() {
       let alta = /databases/$(database)/documents/config/alta;
       return exists(alta)
@@ -26,9 +33,12 @@ service cloud.firestore {
     match /miembros/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid || esMiembro();
       allow create: if esAdmin()
-        || (request.auth != null && request.auth.uid == uid && request.resource.data.rol == 'admin' && codigoValido());
+        || (request.auth != null && request.auth.uid == uid && request.resource.data.rol == 'admin' && (codigoValido() || claveDelTaller()));
       allow update: if esAdmin();
       allow delete: if esAdmin() || activando();
+    }
+    match /config/activado {
+      allow create: if activando();
     }
     match /config/alta {
       allow delete: if activando();

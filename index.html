@@ -192,7 +192,7 @@
       Los usuarios verán el aviso "Hay una actualización" y al aceptar
       se guarda un respaldo antes de recargar.
    ===================================================================== */
-const APP_VERSION = '2.7.1';
+const APP_VERSION = '2.8.0';
 const SCHEMA = 2;
 const KEY = 'pohl_taller';                 // datos del sistema nuevo
 const LEGACY_KEY = 'pohl_v6';              // presupuestos de la versión anterior (no se borra nunca)
@@ -460,15 +460,10 @@ async function doLogin() {
   if (nube === 'red' && isEmptyDB(DB) && !SYNC.cfg) { btn.disabled = false; return toast('La primera vez en este equipo hace falta internet', 5000); }
   let user = DB.users.find(x => x.user === u), ok = false;
   if (nube === 'ok') {
-    if (!SYNC.cfg || !SYNC.cfg.fb || localStorage.getItem(FB_ATT) || !DB.users.some(x => x.id === fbSes().id)) {
-      SYNC.cfg = {fb: true}; SYNC.etag = null; queueAllPhotos();
-      modal(`<div class="p-8 text-center"><i class="fas fa-cloud-arrow-down fa-2x text-brand-600"></i><p class="font-extrabold text-lg mt-3">Trayendo los datos del taller…</p></div>`, {locked: true});
-      for (let i = 0; i < 40 && SYNC.busy; i++) await new Promise(z => setTimeout(z, 500));
-      await syncNow(true); closeModal();
-    }
+    await fbJoin();
     user = DB.users.find(x => x.id === fbSes().id); ok = !!user;
     if (!ok) { btn.disabled = false; return toast('⚠️ No se pudieron traer los datos. Probá de nuevo.', 5000); }
-  } else if (nube !== 'mal') ok = user ? await checkPwd(user, p) : (await pbkdf(p, DEFAULT_PWD.salt, 1000), false);
+  } else if (nube !== 'mal' || (!fbSes() && !isEmptyDB(DB))) ok = user ? await checkPwd(user, p) : (await pbkdf(p, DEFAULT_PWD.salt, 1000), false);
   if (ok && nube === 'sin' && fbActive() && fbSes().rol === 'admin') { try { await fbEnable(user, p); await fbLogin(u, p); } catch (e) { toast(fbWhy(e), 7000); } }   // usuario ya establecido: queda habilitado para otros equipos
   btn.disabled = false;
   if (!ok) {
@@ -478,7 +473,7 @@ async function doLogin() {
   }
   localStorage.removeItem(TRIES_KEY);
   $('#l-pass').value = '';
-  ME = user; touchSession(); showApp();
+  ME = user; touchSession(); showApp(p);
 }
 function forceNewPwd(user, viaReset) {
   modal(`<div class="p-6 sm:p-8"><div class="w-14 h-14 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mb-4"><i class="fas fa-key fa-lg"></i></div>
@@ -516,7 +511,7 @@ async function useReset() {
   localStorage.removeItem(TRIES_KEY);
   forceNewPwd(DB.users.find(u => u.id === $('#rs-user').value), true);
 }
-function logout() { localStorage.removeItem(SESSION_KEY); ME = null; closeModal(); location.hash = ''; showLogin(); }
+function logout() { fbBar(); localStorage.removeItem(SESSION_KEY); ME = null; closeModal(); location.hash = ''; showLogin(); }
 function rotWords() {
   const w = ['auto', 'camioneta', 'moto', 'utilitario', 'paragolpe', 'vehículo']; let i = 0;
   setInterval(() => { const el = $('#rot'); if (!el || $('#login').classList.contains('hidden')) return; i = (i + 1) % w.length; el.textContent = w[i]; el.classList.remove('rot-word'); void el.offsetWidth; el.classList.add('rot-word'); }, 2200);
@@ -533,12 +528,13 @@ const NAV = [
   {v: 'config', t: 'Configuración', i: 'fa-gear', admin: true}
 ];
 const navOk = n => !n.admin || isAdmin();
-function showApp() {
+function showApp(clave) {
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#me-name').textContent = ME.name; $('#me-role').textContent = ME.role === 'admin' ? 'Administrador' : 'Técnico';
   $('#ver-side').textContent = 'v' + APP_VERSION;
   if (!location.hash || location.hash === '#') location.hash = isAdmin() ? '#/panel' : '#/ordenes'; else render();
   if (needLegal()) showLegal(); else if (needAbonoAviso()) showAbonoAviso(); else setTimeout(postLoginSub, 300);
+  fbAuto(typeof clave === 'string' ? clave : '');
 }
 /* Términos y condiciones + política de cookies: se aceptan una sola vez (se vuelve a pedir solo si cambian). */
 const LEGAL_VERSION = '2026-11-24b';   // términos actualizados: suspensión al vencer sin suscripción

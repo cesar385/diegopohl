@@ -1,7 +1,8 @@
 {
-  "version": "2.7.0",
+  "version": "2.7.1",
   "fecha": "2026-12-29",
   "notas": [
+    "El sistema pasa a su dirección nueva: pohl-taller.web.app. Lo guardado en este equipo se lleva solo.",
     "Podés entrar desde cualquier equipo con tu usuario y contraseña de siempre.",
     "Copias automáticas de los últimos siete días de uso.",
     "Tus datos se conservan."

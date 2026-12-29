@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<script src="pase.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>POHL Chapa y Pintura — Gestión del Taller</title>
 <meta name="theme-color" content="#cc0000">
@@ -191,7 +192,7 @@
       Los usuarios verán el aviso "Hay una actualización" y al aceptar
       se guarda un respaldo antes de recargar.
    ===================================================================== */
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.7.1';
 const SCHEMA = 2;
 const KEY = 'pohl_taller';                 // datos del sistema nuevo
 const LEGACY_KEY = 'pohl_v6';              // presupuestos de la versión anterior (no se borra nunca)
@@ -348,7 +349,10 @@ async function boot() {
   if (raw) {
     try { DB = migrate(JSON.parse(raw)); }
     catch (e) { localStorage.setItem(BACKUP_KEY + '_danado', raw); DB = defaultData(); toast('Los datos estaban dañados; se guardó una copia aparte.'); }
+    const otro = localStorage.getItem('pohl_pase_unir');   // datos de la dirección vieja cuando acá ya había: se suman
+    if (otro) { try { const L = migrate(JSON.parse(otro)), R = DB; DB = merge3(fbJoinBase(L, R), L, R); localStorage.setItem(KEY, JSON.stringify(DB)); localStorage.removeItem('pohl_pase_unir'); } catch (e) {} }
     await ensureAdmin(); save(); start();
+    if (localStorage.getItem('pohl_pase_ok')) { localStorage.removeItem('pohl_pase_ok'); queueAllPhotos(); setTimeout(() => toast(`✅ Dirección nueva lista. Se pasaron ${DB.orders.length} órdenes y ${DB.clients.length} clientes de este equipo.`, 7000), 1200); }
   } else {
     DB = defaultData(); await ensureAdmin();
     const legacy = readLegacy();

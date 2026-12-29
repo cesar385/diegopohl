@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self' https://pohl-taller.web.app; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action https://pohl-taller.web.app">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>POHL Taller</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px/1.5 system-ui,sans-serif;background:#0f172a;color:#fff;text-align:center;padding:24px;box-sizing:border-box}
+  main{max-width:380px} h1{font-size:22px;margin:20px 0 8px} p{color:#cbd5e1;margin:0 0 16px}
+  .r{width:44px;height:44px;border:4px solid #334155;border-top-color:#e11;border-radius:50%;margin:0 auto;animation:g 1s linear infinite} @keyframes g{to{transform:rotate(360deg)}}
+  button{font:inherit;font-weight:700;width:100%;padding:12px;border-radius:12px;border:0;margin-top:10px;background:#c00;color:#fff;cursor:pointer} button+button{background:#334155} [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div id="m"><div class="r"></div><h1>Pasando tus datos a la dirección nueva…</h1><p>Tarda unos segundos. No cierres esta pantalla.</p></div>
+  <div id="e" hidden><h1>No se pudo completar el pase</h1><p id="et"></p><p>Tus datos siguen guardados en este equipo.</p><button id="b1">Probar de nuevo</button><button id="b2">Seguir acá por ahora</button></div>
+</main>
+<script>
+/* Pase de datos entre direcciones, equipo por equipo. Nada pasa por un servidor: viaja dentro del navegador.
+   1 viejo → 2 nuevo se prepara y da un número único → 3 viejo envía → 4 nuevo guarda y verifica → 5 viejo anota que ya pasó.
+   En la dirección vieja no se borra nada. El número único impide que otra página meta datos. */
+const VIEJO = 'https://cesar385.github.io/diegopohl/', NUEVO = 'https://pohl-taller.web.app/';
+const h = location.hash.slice(1), esViejo = location.hostname === 'cesar385.github.io';
+const $ = s => document.querySelector(s), ir = u => location.replace(u);
+const N_KEY = 'pohl_pase_n';
+function falla(t) { $('#m').hidden = true; $('#e').hidden = false; $('#et').textContent = t; if (!esViejo) $('#b2').hidden = true; }
+$('#b1').onclick = () => { try { sessionStorage.removeItem('pohl_vueltas'); } catch (e) {} esViejo ? ir(VIEJO + (sessionStorage.getItem('pohl_ir') || '').split('#')[0]) : ir(VIEJO); };
+$('#b2').onclick = () => { sessionStorage.setItem('pohl_quedarse', '1'); ir(VIEJO + (sessionStorage.getItem('pohl_ir') || '')); };
+const limpio = d => /^(index|dueno|version-anterior)\.html(#.*)?$/.test(d || '') ? d.replace(/^index\.html/, '') : '';
+
+/* fotos: misma base que usa el sistema */
+const base = () => new Promise((s, n) => { const r = indexedDB.open('pohl_taller_fotos', 1); r.onupgradeneeded = () => r.result.createObjectStore('fotos'); r.onsuccess = () => s(r.result); r.onerror = () => n(r.error); });
+const tx = (db, modo, f) => new Promise((s, n) => { const t = db.transaction('fotos', modo), r = f(t.objectStore('fotos')); t.oncomplete = () => s(r && r.result); t.onerror = t.onabort = () => n(t.error); });
+const claves = () => Object.keys(localStorage).filter(k => k.startsWith('pohl') && k !== 'pohl_pasado' && k !== N_KEY);
+
+async function viejo() {
+  if (h.startsWith('ir=')) {
+    let d = ''; try { d = decodeURIComponent(h.slice(3)); } catch (e) {}
+    sessionStorage.setItem('pohl_ir', limpio(d) || (d.startsWith('index.html') ? '' : limpio(d)));
+    if (localStorage.getItem('pohl_pasado') || !claves().length) return ir(NUEVO + sessionStorage.getItem('pohl_ir'));
+    const v = Number(sessionStorage.getItem('pohl_vueltas') || 0) + 1; sessionStorage.setItem('pohl_vueltas', v);
+    if (v > 3) return falla('Se intentó varias veces sin éxito.');
+    const c = new AbortController(); setTimeout(() => c.abort(), 10000);
+    try { await fetch(NUEVO + 'version.json', {mode: 'no-cors', cache: 'no-store', signal: c.signal}); } catch (e) { return falla('No hay conexión con la dirección nueva.'); }
+    return ir(NUEVO + 'pase.html#hola');
+  }
+  if (h.startsWith('ok=')) {
+    const n = h.slice(3), ls = {}, fotos = {}; claves().forEach(k => ls[k] = localStorage.getItem(k));
+    const db = await base(), ks = await tx(db, 'readonly', s => s.getAllKeys());
+    for (const k of ks) fotos[k] = await tx(db, 'readonly', s => s.get(k));
+    sessionStorage.setItem('pohl_n', n);
+    const f = document.createElement('form'), t = document.createElement('textarea');
+    f.method = 'post'; f.action = NUEVO + 'pase'; f.enctype = 'multipart/form-data'; f.hidden = true; t.name = 'd'; t.value = JSON.stringify({n, ls, fotos}); f.append(t); document.body.append(f);
+    return f.submit();
+  }
+  if (h.startsWith('hecho=') && h.slice(6) && h.slice(6) === sessionStorage.getItem('pohl_n')) { try { localStorage.setItem('pohl_pasado', Date.now()); } catch (e) {} return ir(NUEVO + (sessionStorage.getItem('pohl_ir') || '')); }
+  if (h === 'mal' || h.startsWith('hecho=')) return falla('La dirección nueva no pudo guardar los datos.');
+  ir(VIEJO);
+}
+
+const vacia = t => { try { const d = JSON.parse(t); return !d || !['orders', 'clients', 'products', 'cash', 'sales'].some(c => (d[c] || []).length); } catch (e) { return true; } };
+async function nuevo() {
+  if (h === 'hola') {
+    const r = await navigator.serviceWorker.register('sw.js'); r.update().catch(() => {});
+    const listo = () => new Promise(s => { const w = navigator.serviceWorker.controller; if (!w) return s(false); const c = new MessageChannel(); c.port1.onmessage = e => s(e.data === 'pase-listo'); w.postMessage('pase?', [c.port2]); setTimeout(() => s(false), 700); });
+    for (let i = 0; i < 25; i++) { if (await listo()) { const n = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem(N_KEY, n); return ir(VIEJO + 'pase.html#ok=' + n); } await new Promise(z => setTimeout(z, 500)); }
+    return ir(VIEJO + 'pase.html#mal');
+  }
+  if (location.search === '?recibido') {
+    const n = localStorage.getItem(N_KEY); let ok = false;
+    try {
+      const c = await caches.open('pohl-pase'), r = await c.match('/pase-datos'); if (!r || !n) throw 0;
+      const p = JSON.parse(await r.text()); await caches.delete('pohl-pase'); if (p.n !== n) throw 0;
+      const L = p.ls, tengo = localStorage.getItem('pohl_taller'), libre = !tengo || vacia(tengo), escribir = {};
+      for (const [k, v] of Object.entries(L)) if (k.startsWith('pohl') && typeof v === 'string') {
+        if (k === 'pohl_taller') { if (libre) escribir[k] = v; else if (!vacia(v)) escribir.pohl_pase_unir = v; }
+        else if (localStorage.getItem(k) === null || (libre && k !== 'pohl_fb')) escribir[k] = v;
+      }
+      if (libre && localStorage.getItem('pohl_fb')) escribir.pohl_fb_unir = '1';
+      const db = await base(), ya = new Set(await tx(db, 'readonly', s => s.getAllKeys())), fs = Object.entries(p.fotos).filter(([k]) => libre || (k !== '__base' && !ya.has(k)));
+      for (const [k, v] of fs) await tx(db, 'readwrite', s => s.put(v, k));
+      for (const [k, v] of Object.entries(escribir)) localStorage.setItem(k, v);
+      const hay = new Set(await tx(db, 'readonly', s => s.getAllKeys()));
+      ok = Object.entries(escribir).every(([k, v]) => localStorage.getItem(k) === v) && fs.every(([k]) => hay.has(k));
+      if (ok) localStorage.setItem('pohl_pase_ok', '1');
+    } catch (e) {}
+    localStorage.removeItem(N_KEY);
+    return ir(VIEJO + 'pase.html#' + (ok ? 'hecho=' + n : 'mal'));
+  }
+  ir(NUEVO);
+}
+(esViejo ? viejo() : nuevo()).catch(() => esViejo ? falla('Ocurrió un error al leer los datos.') : ir(VIEJO + 'pase.html#mal'));
+</script>
+</body>
+</html>

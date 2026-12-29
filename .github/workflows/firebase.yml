@@ -1,0 +1,28 @@
+# Publica el sistema en https://pohl-taller.web.app cada vez que cambia el repositorio.
+# No usa claves guardadas: GitHub se identifica ante Google con una credencial temporal.
+name: Publicar en Firebase
+on:
+  push:
+    branches: [main, firebase]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: firebase-hosting
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Juntar solo los archivos del sistema
+        run: |
+          mkdir _sitio
+          cp -r *.html *.js *.json *.png vendor _sitio/
+          rm _sitio/firebase.json
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/550174298301/locations/global/workloadIdentityPools/github/providers/github
+          service_account: github-hosting@pohl-taller.iam.gserviceaccount.com
+      - run: npx --yes firebase-tools@16 deploy --only hosting --project pohl-taller --non-interactive

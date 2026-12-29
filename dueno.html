@@ -435,14 +435,14 @@ function show() {
 }
 /* ---------- nube del taller (repo privado con los datos de Diego, cifrados) ---------- */
 const nubeLink = () => location.origin + location.pathname.replace(/[^/]*$/, '') + '#vincular=' + b64uStr(JSON.stringify(NUBE));
-function drawNube() {
+function drawNube(pedirToken) {
   const el = $('#nube-card'); if (!el) return;
   if (NUBE) { el.innerHTML = `<p class="lbl mb-1"><i class="fas fa-cloud mr-1"></i>Nube del taller</p>
     <p class="text-xs text-slate-500">Repositorio privado <code>${esc(NUBE.r)}</code>. Mandale a Diego el link y abrilo en cada dispositivo donde quieran ver los datos.</p>
     <div class="flex justify-center"><div id="nube-qr" class="p-2 bg-white border rounded-xl"></div></div>
     <button class="btn b-l w-full" onclick="navigator.clipboard.writeText(nubeLink()).then(()=>toast('Link copiado'))"><i class="fas fa-copy"></i> Copiar link de vinculación</button>
     <button class="btn b-g w-full" onclick="openWA(LIC.telefonoCliente,'Hola Diego! Abrí este link en cada celular o computadora donde quieras ver los datos del taller (no lo compartas con nadie):\\n'+nubeLink())"><i class="fab fa-whatsapp"></i> Enviar link a Diego</button>
-    <details class="text-xs text-slate-500"><summary class="underline cursor-pointer">Cambiar o renovar el token de la nube</summary><input id="nb-tok" class="inp font-mono mt-2" type="password" placeholder="github_pat_… nuevo"><button class="btn b-l w-full mt-2" onclick="saveNube(true)">Guardar token nuevo</button><p class="mt-1">Los dispositivos ya vinculados toman el token nuevo solos; no hace falta reenviar el link.</p></details>`;
+    <details class="text-xs text-slate-500" ${pedirToken ? 'open' : ''}><summary class="underline cursor-pointer">Cambiar o renovar el token de la nube</summary><p class="mt-2">${pedirToken ? '<b class="text-red-600">El token de la nube venció o se borró: sin uno nuevo no se sincroniza.</b> ' : ''}<a class="text-sky-600 underline" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">Crear token</a>: <i>Only select repositories</i> → <code>diegopohl-datos</code>, <b>Contents: Read and write</b>.</p><input id="nb-tok" class="inp font-mono mt-2" type="password" placeholder="github_pat_… nuevo"><button class="btn b-l w-full mt-2" onclick="saveNube(true)">Guardar token nuevo</button><p class="mt-1">Los dispositivos ya vinculados toman el token nuevo solos; no hace falta reenviar el link.</p></details>`;
     try { new QRCode($('#nube-qr'), {text: nubeLink(), width: 180, height: 180, correctLevel: QRCode.CorrectLevel.L}); } catch (e) { $('#nube-qr').remove(); }
     return; }
   el.innerHTML = `<p class="lbl mb-1"><i class="fas fa-cloud mr-1"></i>Nube del taller</p>
@@ -487,6 +487,10 @@ async function reconnectNube(local) {   // recupera la conexión existente sin c
       } catch (e) { throw new Error('Ese link no corresponde a la nube que está en uso'); }
     }
     const res = await fetch('https://api.github.com/repos/' + o.r, {cache: 'no-store', headers: {Authorization: 'Bearer ' + o.t, Accept: 'application/vnd.github+json'}});
+    if (f && [401, 403, 404].includes(res.status)) {   // la clave es la correcta pero el token venció: se guarda la clave y se pide solo el token
+      NUBE = {r: o.r, t: o.t, k: o.k}; await storeAccess(); drawNube(true);
+      return toast('Clave de la nube recuperada. Falta un token nuevo de la nube: pegalo en la tarjeta.', 9000);
+    }
     if (!res.ok) throw new Error('No se pudo entrar a la nube (GitHub ' + res.status + ')');
     if (!(await res.json()).private) throw new Error('El repositorio de la nube tiene que ser PRIVADO');
     NUBE = {r: o.r, t: o.t, k: o.k};

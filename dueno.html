@@ -312,6 +312,12 @@ async function changeAccess() {
   try { await storeAccess(); toast('Usuario y contraseña actualizados'); } catch (e) { toast(e.message, 8000); }
 }
 async function saveVault() { if (CRED) try { await storeAccess(); } catch (e) { toast(e.message, 8000); } }   // la llave cambió: se vuelve a cifrar
+/* El panel también se cierra solo tras 30 min sin uso */
+let USO = Date.now(); const usar = () => { USO = Date.now(); };
+['pointerdown', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, usar, {passive: true}));
+function checkUso() { if (!CRED) return; const q = 30 * 60e3 - (Date.now() - USO); if (q <= 0) return lockPanel(); if (q > 60e3) checkUso.av = false; else if (!checkUso.av) { checkUso.av = true; toast('⏳ La sesión se cierra en un minuto. Tocá la pantalla para seguir.', 15000); } }
+setInterval(checkUso, 10e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUso(); });
 function lockPanel() { TOKEN = PRIV = USER = CRED = null; location.reload(); }
 
 /* ---------- utilidades de codificación y firma ---------- */

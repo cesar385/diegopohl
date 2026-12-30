@@ -192,7 +192,7 @@
       Los usuarios verán el aviso "Hay una actualización" y al aceptar
       se guarda un respaldo antes de recargar.
    ===================================================================== */
-const APP_VERSION = '2.8.1';
+const APP_VERSION = '2.8.2';
 const SCHEMA = 2;
 const KEY = 'pohl_taller';                 // datos del sistema nuevo
 const LEGACY_KEY = 'pohl_v6';              // presupuestos de la versión anterior (no se borra nunca)
@@ -444,10 +444,18 @@ function registerSW() {
 
 /* ---------- sesión ---------- */
 function showLogin() { $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); loginAviso(); }
-/* Sesión: vence tras 12 h sin uso. Intentos: 5 fallidos bloquean, y el bloqueo se duplica cada vez. */
-const SESSION_MS = 12 * 3600e3, TRIES_KEY = 'pohl_intentos';
+/* Sesión: vence tras 30 min sin uso. Intentos: 5 fallidos bloquean, y el bloqueo se duplica cada vez. */
+const SESSION_MS = 30 * 60e3, TRIES_KEY = 'pohl_intentos';
 function touchSession() { if (ME) localStorage.setItem(SESSION_KEY, JSON.stringify({id: ME.id, exp: Date.now() + SESSION_MS})); }
-setInterval(() => { if (!ME) return; let s = null; try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) {} if (!s || s.exp < Date.now()) { toast('La sesión se cerró por inactividad'); logout(); } }, 60e3);
+function checkSession() {
+  if (!ME) return;
+  let s = null; try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) {}
+  const falta = s ? Math.min(s.exp - Date.now(), SESSION_MS) : 0;
+  if (falta <= 0) { logout(); return toast('La sesión se cerró porque no se estaba usando', 6000); }
+  if (falta > 60e3) checkSession.av = false; else if (!checkSession.av) { checkSession.av = true; toast('⏳ La sesión se cierra en un minuto. Tocá la pantalla para seguir.', 15000); }
+}
+setInterval(checkSession, 10e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
 ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (ME && (!touchSession.t || Date.now() - touchSession.t > 60e3)) { touchSession.t = Date.now(); touchSession(); } }, {passive: true}));
 function tries() { try { return JSON.parse(localStorage.getItem(TRIES_KEY)) || {n: 0, until: 0, lv: 0}; } catch (e) { return {n: 0, until: 0, lv: 0}; } }
 async function doLogin() {

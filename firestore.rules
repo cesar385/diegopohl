@@ -11,12 +11,12 @@ service cloud.firestore {
         && existsAfter(ruta(request.auth.uid))
         && getAfter(ruta(request.auth.uid)).data.rol == 'admin';
     }
-    // Activación automática, una sola vez: la hace un equipo que ya tenía la clave del taller (acá solo está su huella)
+    // Activación automática, una sola vez: la hace un equipo que ya tenía la clave del taller (acá solo está su huella, en base64 para URL: - y _)
     function claveDelTaller() {
       let marca = /databases/$(database)/documents/config/activado;
       return !exists(marca) && existsAfter(marca)
         && request.resource.data.codigo is string
-        && hashing.sha256(request.resource.data.codigo).toBase64() == 'nVYH/TkBpHX8Sm6FBHYMealw553fb94UDL7jDpDzXBU=';
+        && hashing.sha256(request.resource.data.codigo).toBase64() == 'nVYH_TkBpHX8Sm6FBHYMealw553fb94UDL7jDpDzXBU=';
     }
     function codigoValido() {
       let alta = /databases/$(database)/documents/config/alta;

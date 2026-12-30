@@ -193,7 +193,7 @@ async function fbAuto(p, modo) {
     }
     fbBar(); const id = ME.id; await fbJoin(); ME = DB.users.find(u => u.id === (fbSes() || {}).id) || DB.users.find(u => u.id === id); touchSession(); render();
     toast(SYNC.err ? '⚠️ ' + SYNC.err : '☁️ Este equipo ya se sincroniza solo', 5000);
-  } catch (e) { if (!fbSes()) localStorage.removeItem(FB_ATT); if (modo) toast(fbWhy(e), 7000); }
+  } catch (e) { if (!fbSes()) localStorage.removeItem(FB_ATT); toast('⚠️ No se pudo sincronizar: ' + (e.status === undefined ? e.message : fbWhy(e)), 9000); if (p) fbBar('pass'); }
 }
 function fbBar(m) {
   const v = $('#fb-bar'); if (v) v.remove(); if (!m) return;

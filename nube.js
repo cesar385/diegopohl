@@ -203,7 +203,7 @@ async function fbAuto(p, modo) {
 function fbBar(m) {
   const v = $('#fb-bar'); if (v) v.remove(); if (!m) return;
   const t = {pass: 'Escribí tu contraseña una vez para que este equipo se sincronice solo con los demás.', otra: 'En la nube tu usuario tiene otra contraseña. Escribila una vez para sincronizar este equipo.', mal: 'Esa contraseña no es. Probá de nuevo.', nueva: 'Para sincronizar entre equipos elegí una contraseña propia: la inicial del sistema es conocida. Va a ser la nueva para entrar.'}[m];
-  const d = document.createElement('div'); d.id = 'fb-bar'; d.className = 'fixed left-3 right-3 mx-auto max-w-md card p-4 shadow-xl'; d.style.cssText = 'bottom:84px;z-index:40';
+  const d = document.createElement('div'); d.id = 'fb-bar'; d.className = 'card p-4 shadow-xl'; d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:84px;max-width:28rem;margin:0 auto;z-index:40';
   d.innerHTML = `<p class="text-sm font-bold"><i class="fas fa-cloud text-brand-600 mr-1"></i>${t}</p><form class="flex gap-2 mt-3"><input class="inp" type="password" autocomplete="${m === 'nueva' ? 'new-password' : 'current-password'}" placeholder="${m === 'nueva' ? 'Contraseña nueva' : 'Contraseña'}"><button class="btn btn-p">${m === 'nueva' ? 'Guardar' : 'Sincronizar'}</button></form><button type="button" class="text-xs text-slate-400 underline mt-2">Ahora no</button>`;
   d.querySelector('form').onsubmit = async e => { e.preventDefault(); const p = d.querySelector('input').value, b = d.querySelector('.btn'); if (!p) return; b.disabled = true; await fbAuto(p, m === 'nueva' ? 'nueva' : 'si'); b.disabled = false; };
   d.lastElementChild.onclick = () => { sessionStorage.setItem('pohl_nube_despues', '1'); d.remove(); };
